@@ -12,8 +12,8 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image' },
 }
 export const viewport: Viewport = { themeColor: '#05080c', width: 'device-width', initialScale: 1 }
-/** Antes de pintar: tema do painel e se a abertura toca (uma vez por aba, só no site; ?abertura repete). */
-const ANTES = "(function(d){try{if(localStorage.getItem('theme')==='light')d.dataset.theme='light'}catch(e){}try{var r=/[?&]abertura/.test(location.search);if(matchMedia('(prefers-reduced-motion: reduce)').matches||(sessionStorage.getItem('abertura')&&!r))d.classList.add('sem-abertura')}catch(e){d.classList.add('sem-abertura')}})(document.documentElement)"
+/** Antes de pintar: tema do painel e o aviso de que a abertura acabou, que solta os efeitos da página. */
+const ANTES = "(function(d){try{if(localStorage.getItem('theme')==='light')d.dataset.theme='light'}catch(e){}addEventListener('app:preloader-done',function(){d.classList.add('sem-abertura')},{once:true});setTimeout(function(){d.classList.add('sem-abertura');dispatchEvent(new Event('app:preloader-done'))},7000)})(document.documentElement)"
 export default function Raiz({ children }: { children: ReactNode }) {
   return <html lang="pt-BR" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: ANTES }} /></head><body>{children}</body></html>
 }
