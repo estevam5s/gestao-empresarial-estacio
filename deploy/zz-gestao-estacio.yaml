@@ -1,0 +1,25 @@
+# 30/12/2026: Gestão Empresarial da Estácio (contêineres gestao-estacio e gestao-estacio-rest, /opt/gestao-estacio).
+http:
+  middlewares:
+    gestao-estacio-ratelimit:
+      rateLimit: { average: 80, period: 1s, burst: 300 }
+  routers:
+    https-gestao-estacio:
+      rule: "Host(`gestao-estacio.77-216-203-35.sslip.io`)"
+      service: gestao-estacio
+      entryPoints: [https]
+      priority: 100
+      middlewares: [compressao-estevam@file, gestao-estacio-ratelimit]
+      tls: { certResolver: letsencrypt }
+    http-gestao-estacio:
+      rule: "Host(`gestao-estacio.77-216-203-35.sslip.io`)"
+      service: gestao-estacio
+      entryPoints: [http]
+      priority: 100
+      middlewares: [redirect-to-https@file]
+  services:
+    gestao-estacio:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://gestao-estacio:3000/"
