@@ -1,0 +1,26 @@
+'use client'
+import { useMemo, useState } from 'react'
+import { FileSpreadsheet } from 'lucide-react'
+import { Abas, Campo, Dado, Falha, Lendo, Marca, Topo, useDados, Vazio } from '@/components/ui'
+import { supabase, todas } from '@/lib/supabase'
+import { atras, chaveDia, diaHora, dinheiro, limpa, numero, planilha, quanto, TIPOS } from '@/lib/formato'
+
+export default function Movimentacoes() {
+  const [dias, setDias] = useState<'7' | '30' | '90' | '365'>('30'), [tipo, setTipo] = useState(''), [busca, setBusca] = useState(''), [quem, setQuem] = useState(''), [mostra, setMostra] = useState(80)
+  const { d, erro, lendo, reler } = useDados(() => todas<any>(() => supabase.from('movements').select('id, type, quantity, previous_stock, new_stock, total_cost, notes, created_at, produtos(nome, unidade), admin_users(name)').gte('created_at', atras(Number(dias))).order('created_at', { ascending: false }).order('id')), [dias])
+  const pessoas = useMemo(() => [...new Set((d || []).map((m) => m.admin_users?.name).filter(Boolean))].sort() as string[], [d])
+  const l = useMemo(() => (d || []).filter((m) => (!tipo || m.type === tipo) && (!quem || m.admin_users?.name === quem) && (!busca || limpa(`${m.produtos?.nome} ${m.notes || ''}`).includes(limpa(busca.trim())))), [d, tipo, quem, busca])
+  const soma = (t: string) => l.filter((m) => m.type === t).reduce((a, m) => a + Number(m.total_cost || 0), 0), conta = (t: string) => l.filter((m) => m.type === t).length
+  const grupos = useMemo(() => { const g = new Map<string, any[]>(); l.slice(0, mostra).forEach((m) => { const k = chaveDia(new Date(m.created_at)); g.set(k, [...(g.get(k) || []), m]) }); return [...g] }, [l, mostra])
+  return <>
+    <Topo titulo="Movimentações" texto="Tudo que entrou, saiu e foi vendido, com quem registrou. O registro é feito pelo banco e não pode ser apagado."><button className="bt" disabled={!l.length} onClick={() => planilha('movimentacoes', { Movimentações: l.map((m) => ({ Quando: diaHora(m.created_at), Produto: m.produtos?.nome || 'Produto excluído', Tipo: TIPOS[m.type], Quantidade: Number(m.quantity), Antes: Number(m.previous_stock), Depois: Number(m.new_stock), Valor: Number(m.total_cost || 0), Quem: m.admin_users?.name || '', Observação: m.notes || '' })) })}><FileSpreadsheet size={16} />Excel</button></Topo>
+    {erro && <Falha texto={erro} denovo={reler} />}
+    <div className="bento mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4"><Dado rotulo="Registros" valor={numero(l.length)} /><Dado rotulo="Entradas" valor={dinheiro(soma('in'))} nota={`${conta('in')} registros, pelo custo`} /><Dado rotulo="Vendas" valor={dinheiro(soma('sale'))} nota={`${conta('sale')} registros, pelo preço`} /><Dado rotulo="Outras saídas" valor={dinheiro(soma('out'))} nota={`${conta('out')} registros, pelo custo`} /></div>
+    <section className="rounded-[26px] border border-linha bg-cd p-4 sm:p-5">
+      <div className="mb-4"><Abas nome="Período" valor={dias} mudar={(v) => { setDias(v); setMostra(80) }} opcoes={[['7', '7 dias'], ['30', '30 dias'], ['90', '90 dias'], ['365', '1 ano']]} /></div>
+      <div className="fl mb-3"><Campo rotulo="Procurar"><input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto ou observação" /></Campo><Campo rotulo="Tipo"><select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos</option>{Object.entries(TIPOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo><Campo rotulo="Quem"><select value={quem} onChange={(e) => setQuem(e.target.value)}><option value="">Todos</option>{pessoas.map((p) => <option key={p}>{p}</option>)}</select></Campo></div>
+      {lendo && !d ? <Lendo /> : !grupos.length ? <Vazio titulo={d?.length ? 'Nada com esses filtros' : 'Nada se moveu neste período'} /> : <div className={lendo ? 'opacity-50 transition-opacity' : ''}>{grupos.map(([dia, ms]) => <section key={dia} className="mt-5"><h2 className="mb-1 text-[13px] font-medium text-tinta2">{new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><ul>{ms.map((m) => <li key={m.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 border-t border-linha py-3 text-[13.5px] md:grid-cols-[62px_1.4fr_170px_150px_120px]"><span className="hidden font-mono text-tinta3 md:block">{new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><span className="min-w-0"><b className="block truncate font-medium">{m.produtos?.nome || 'Produto excluído'}</b><small className="block truncate text-tinta3">{[m.admin_users?.name, m.notes].filter(Boolean).join(', ') || 'sem observação'}</small></span><span className="justify-self-end md:justify-self-start"><Marca tom={m.type === 'in' ? 'bom' : m.type === 'out' ? 'medio' : ''}>{TIPOS[m.type]} {quanto(m.quantity, m.produtos?.unidade)}</Marca></span><span className="font-mono text-[12.5px] text-tinta3">{numero(m.previous_stock)} → {numero(m.new_stock)}</span><span className="text-right font-mono">{dinheiro(m.total_cost)}</span></li>)}</ul></section>)}</div>}
+      {l.length > mostra && <button className="bt mt-4" onClick={() => setMostra((x) => x + 120)}>Mostrar mais</button>}
+    </section>
+  </>
+}

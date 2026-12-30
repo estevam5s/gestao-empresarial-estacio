@@ -1,0 +1,41 @@
+'use client'
+import { useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { Campo, Dado, Falha, Janela, Lendo, Marca, Num, Pe, useDados, useGravar, Vazio } from '@/components/ui'
+import { useEu } from '@/lib/sessao'
+import { useEstoque } from '@/lib/estoque'
+import { supabase } from '@/lib/supabase'
+import { chaveDia, dinheiro, numero, quanto } from '@/lib/formato'
+
+const DIAS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'], PER: [string, string][] = [['almoco', 'Almoço'], ['jantar', 'Jantar']]
+const segunda = (salto: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + salto * 7); return d }
+
+/** Pratos de cada dia, quantos se espera vender e o que falta comprar para dar conta. */
+export default function Semana({ pratos }: { pratos: any[] }) {
+  const { eu, pode } = useEu(), { produtos } = useEstoque(), { gravar, ocupado, erro: falhou, setErro } = useGravar(), cria = pode('inventory_create'), tira = pode('inventory_delete')
+  const [salto, setSalto] = useState(0), [f, setF] = useState<{ dia: string; per: string; prato: string; q: number | null } | null>(null)
+  const dias = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = segunda(salto); d.setDate(d.getDate() + i); return d }), [salto]), de = chaveDia(dias[0]), ate = chaveDia(dias[6])
+  const { d, erro, lendo, reler } = useDados(async () => { const { data, error } = await supabase.from('menu_diario').select('id, planejamento_semanal_id, menu_item_id, data_planejada, periodo_refeicao, quantidade_estimada').gte('data_planejada', de).lte('data_planejada', ate).order('created_at'); if (error) throw error; return data as any[] }, [de])
+  const l = (d || []).map((x) => ({ ...x, prato: pratos.find((p) => p.id === x.menu_item_id) })).filter((x) => x.prato)
+  const precisa = new Map<string, number>(); l.forEach((x) => x.prato.menu_item_ingredientes.forEach((i: any) => precisa.set(i.produto_id, (precisa.get(i.produto_id) || 0) + Number(i.quantidade) * x.quantidade_estimada)))
+  const falta = [...precisa].map(([id, q]) => ({ p: produtos.find((x) => x.id === id), q })).filter((x) => x.p).map((x) => ({ p: x.p!, q: x.q, falta: Math.max(0, x.q - x.p!.current_stock) })).sort((a, b) => b.falta * b.p.custo - a.falta * a.p.custo)
+  const receita = l.reduce((a, x) => a + x.quantidade_estimada * Number(x.prato.preco_venda), 0), custo = l.reduce((a, x) => a + x.quantidade_estimada * Number(x.prato.custo_ingredientes), 0), comprar = falta.filter((x) => x.falta > 0), semReceita = new Set(l.filter((x) => !x.prato.menu_item_ingredientes.length).map((x) => x.prato.nome))
+  async function por() {
+    if (!f) return
+    if (await gravar(async () => {
+      let id = d?.[0]?.planejamento_semanal_id as string | undefined
+      if (!id) { const a = await supabase.from('planejamento_semanal').select('id').eq('data_inicio', de).limit(1).maybeSingle(); if (a.error) throw a.error; id = a.data?.id }
+      if (!id) { const n = await supabase.from('planejamento_semanal').insert({ data_inicio: de, data_fim: ate, status: 'planejado', criado_por: eu.id }).select('id').single(); if (n.error) throw n.error; id = n.data.id }
+      return supabase.from('menu_diario').insert({ planejamento_semanal_id: id, menu_item_id: f.prato, data_planejada: f.dia, periodo_refeicao: f.per, quantidade_estimada: Math.max(1, Math.round(f.q || 1)) })
+    }, 'Prato no plano.')) { setF(null); reler() }
+  }
+  const curto = (x: Date) => x.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  return <>
+    <div className="mb-3 flex flex-wrap items-center gap-2"><button className="bt" aria-label="Semana anterior" onClick={() => setSalto(salto - 1)}><ChevronLeft size={16} /></button><p className="min-w-[150px] text-center text-[14px] font-medium">{curto(dias[0])} a {curto(dias[6])}</p><button className="bt" aria-label="Próxima semana" onClick={() => setSalto(salto + 1)}><ChevronRight size={16} /></button>{salto !== 0 && <button className="bt" onClick={() => setSalto(0)}>Esta semana</button>}</div>
+    {erro && <Falha texto={erro} denovo={reler} />}
+    <div className="bento mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4"><Dado rotulo="Pratos esperados" valor={numero(l.reduce((a, x) => a + x.quantidade_estimada, 0))} /><Dado rotulo="Venda esperada" valor={dinheiro(receita)} nota="se tudo sair" /><Dado rotulo="Ingredientes" valor={dinheiro(custo)} nota={receita ? `${numero((custo / receita) * 100, 0)}% da venda` : undefined} /><Dado rotulo="Falta comprar" valor={dinheiro(comprar.reduce((a, x) => a + x.falta * x.p.custo, 0))} tom={comprar.length ? 'medio' : undefined} nota={`${comprar.length} ${comprar.length === 1 ? 'produto' : 'produtos'}`} /></div>
+    {lendo && !d ? <Lendo /> : <div className="rola pb-2"><div className="grid min-w-[1050px] grid-cols-7 gap-2">{dias.map((x, i) => { const k = chaveDia(x), hoje = k === chaveDia(); return <section key={k} className={`flex flex-col gap-4 rounded-[22px] border bg-cd p-3 ${hoje ? 'border-[var(--ac)]' : 'border-linha'}`}><h3 className="text-[13.5px] font-semibold">{DIAS[i]}<small className="ml-1.5 font-normal text-tinta3">{curto(x)}</small></h3>{PER.map(([per, nome]) => <div key={per}><div className="mb-1.5 flex items-center justify-between text-[12px] text-tinta3">{nome}{cria && <button className="grid size-6 place-items-center rounded-full hover:bg-[var(--sf)] hover:text-tinta" aria-label={`Pôr prato no ${nome.toLowerCase()} de ${DIAS[i].toLowerCase()}`} onClick={() => { setErro(''); setF({ dia: k, per, prato: '', q: 10 }) }}><Plus size={14} /></button>}</div><ul className="grid gap-1.5">{l.filter((y) => y.data_planejada === k && y.periodo_refeicao === per).map((y) => <li key={y.id} className="group flex items-start justify-between gap-1 rounded-[14px] bg-[var(--sf)] px-2.5 py-2 text-[12.5px] leading-snug"><span>{y.prato.nome}<small className="block font-mono text-tinta3">{numero(y.quantidade_estimada)} {y.quantidade_estimada === 1 ? 'prato' : 'pratos'}</small></span>{tira && <button className="shrink-0 text-tinta3 hover:text-ruim" disabled={ocupado} aria-label={`Tirar ${y.prato.nome}`} onClick={async () => { if (await gravar(() => supabase.from('menu_diario').delete().eq('id', y.id).select('id').single(), 'Prato tirado do plano.')) reler() }}><X size={13} /></button>}</li>)}</ul></div>)}</section> })}</div></div>}
+    <section className="mt-3 rounded-[26px] border border-linha bg-cd p-4 sm:p-5"><h2 className="text-[15px] font-semibold">Ingredientes da semana</h2>{semReceita.size > 0 && <p className="mt-1 text-[13px] text-[var(--avi)]">Fora da conta, por não terem receita: {[...semReceita].join(', ')}.</p>}{falta.length ? <div className="rola mt-3"><table className="tb cel"><thead><tr><th>Produto</th><th className="n">Precisa</th><th className="n">Há hoje</th><th className="n">Falta</th></tr></thead><tbody>{falta.map((x) => <tr key={x.p.id}><td className="font-medium">{x.p.nome}</td><td className="n" data-r="precisa">{quanto(x.q, x.p.unidade)}</td><td className="n text-tinta2" data-r="há">{quanto(x.p.current_stock, x.p.unidade)}</td><td className="n"><Marca tom={x.falta ? 'medio' : 'bom'}>{x.falta ? quanto(x.falta, x.p.unidade) : 'Tem'}</Marca></td></tr>)}</tbody></table></div> : <Vazio titulo="Nada planejado nesta semana">{cria ? 'Use o sinal de mais em cada dia. Só aparecem pratos do cardápio.' : 'Quem cuida do cardápio monta o plano aqui.'}</Vazio>}</section>
+    {f && <Janela titulo="Pôr prato no plano" texto={`${f.dia.split('-').reverse().join('/')}, ${PER.find((p) => p[0] === f.per)![1].toLowerCase()}`} fechar={() => setF(null)} enviar={por}><Campo rotulo="Prato"><select required autoFocus value={f.prato} onChange={(e) => setF({ ...f, prato: e.target.value })}><option value="">Escolher</option>{pratos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></Campo><Campo rotulo="Quantos espera vender"><Num required valor={f.q} mudar={(v) => setF({ ...f, q: v })} /></Campo>{falhou && <p className="erro" role="alert">{falhou}</p>}<Pe><button type="button" className="bt" onClick={() => setF(null)}>Cancelar</button><button className="bt cheio" disabled={ocupado || !f.prato}>Pôr</button></Pe></Janela>}
+  </>
+}

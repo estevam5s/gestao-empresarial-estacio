@@ -1,18 +1,33 @@
-# 30/12/2026: Gestão Empresarial da Estácio (contêineres gestao-estacio e gestao-estacio-rest, /opt/gestao-estacio).
+# 30/12/2026: Gestão de Estoque (contêineres gestao-estacio e gestao-estacio-rest, /opt/gestao-estacio).
 http:
   middlewares:
     gestao-estacio-ratelimit:
       rateLimit: { average: 80, period: 1s, burst: 300 }
+    gestao-estoque-mudou:
+      redirectRegex: { regex: "^https?://gestao-estacio\\.77-216-203-35\\.sslip\\.io/(.*)", replacement: "https://gestao-estoque.77-216-203-35.sslip.io/${1}", permanent: true }
   routers:
-    https-gestao-estacio:
+    https-gestao-estacio-antigo:
       rule: "Host(`gestao-estacio.77-216-203-35.sslip.io`)"
+      service: gestao-estacio
+      entryPoints: [https]
+      priority: 100
+      middlewares: [gestao-estoque-mudou]
+      tls: { certResolver: letsencrypt }
+    http-gestao-estacio-antigo:
+      rule: "Host(`gestao-estacio.77-216-203-35.sslip.io`)"
+      service: gestao-estacio
+      entryPoints: [http]
+      priority: 100
+      middlewares: [gestao-estoque-mudou]
+    https-gestao-estacio:
+      rule: "Host(`gestao-estoque.77-216-203-35.sslip.io`)"
       service: gestao-estacio
       entryPoints: [https]
       priority: 100
       middlewares: [compressao-estevam@file, gestao-estacio-ratelimit]
       tls: { certResolver: letsencrypt }
     http-gestao-estacio:
-      rule: "Host(`gestao-estacio.77-216-203-35.sslip.io`)"
+      rule: "Host(`gestao-estoque.77-216-203-35.sslip.io`)"
       service: gestao-estacio
       entryPoints: [http]
       priority: 100

@@ -6,7 +6,7 @@ PG="docker exec -i supabase_supabase-db-1 psql -v ON_ERROR_STOP=1 -qtA -U supaba
 if [ ! -f rest.env ]; then
   S=$(openssl rand -hex 24); J=$(openssl rand -hex 32)
   printf 'PGRST_DB_URI=postgres://gestao_rest:%s@supabase_supabase-db-1:5432/gestao_estacio\nPGRST_DB_SCHEMAS=public\nPGRST_DB_POOL=6\nPGRST_DB_MAX_ROWS=20000\nPGRST_JWT_SECRET=%s\n' "$S" "$J" > rest.env
-  printf 'APP_URL=https://%s.77-216-203-35.sslip.io\nREST_URL=http://%s-rest:3000\nJWT_SECRET=%s\nSESSAO_SECRET=%s\n' "$N" "$N" "$J" "$(openssl rand -hex 32)" > .env
+  printf 'APP_URL=https://gestao-estoque.77-216-203-35.sslip.io\nREST_URL=http://%s-rest:3000\nJWT_SECRET=%s\nSESSAO_SECRET=%s\n' "$N" "$J" "$(openssl rand -hex 32)" > .env
 fi
 S=$(sed -n 's/^PGRST_DB_URI=postgres:\/\/gestao_rest:\([^@]*\)@.*/\1/p' rest.env)
 if [ -z "$($PG -d postgres -c "select 1 from pg_database where datname='gestao_estacio'")" ]; then
@@ -22,6 +22,9 @@ Q
   (echo 'set role gestao_estacio;'; cat banco.sql) | $PG -d gestao_estacio >/dev/null
   echo "banco criado"
 fi
+sed -i 's#^APP_URL=.*#APP_URL=https://gestao-estoque.77-216-203-35.sslip.io#' .env
+mkdir -p copias; docker exec supabase_supabase-db-1 pg_dump -U supabase_admin -Fc gestao_estacio > copias/$(date +%Y%m%d%H%M%S).dump; ls -1t copias/*.dump | tail -n +8 | xargs -r rm -f
+(echo 'set role gestao_estacio;'; cat v2.sql) | $PG --single-transaction -d gestao_estacio >/dev/null && echo "banco atualizado"
 docker network inspect $N >/dev/null 2>&1 || docker network create $N >/dev/null
 docker tag $N:1 $N:anterior 2>/dev/null || true
 docker build -q -t $N:1 app >/dev/null
