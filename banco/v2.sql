@@ -327,8 +327,22 @@ drop trigger if exists a_presente on public.daily_payments; create trigger a_pre
 insert into public.categorias (nome, icone) select n, '' from unnest(array['Alimentos','Bebidas','Peixes e frutos do mar','Limpeza','Descartáveis','Outros']) n where not exists (select 1 from public.categorias);
 insert into public.role_permissions (role_id, permission_id, granted) select r.id, p.id, r.id='admin' from public.user_roles r cross join public.permissions p on conflict do nothing;
 
+-- 13. O movimento de cada dia vem do sistema de funcionários do restaurante (servidor/funcionarios.mjs). Grava só o que difere, para não encher o histórico.
+create or replace function public.srv_vendas(p_dias jsonb, p_apagar text[]) returns jsonb language plpgsql security definer set search_path = public as $$
+declare mudou int; apagou int;
+begin
+  insert into financial_data as f (full_day, total, amount)
+    select d.dia, d.total, coalesce(d.acrescimo, a.amount, 0) from jsonb_to_recordset(p_dias) as d(dia text, total numeric, acrescimo numeric) left join financial_data a on a.full_day = d.dia
+    where d.dia ~ '^\d{2}/\d{2}/\d{4}$' and d.total is not null and (a.id is null or a.total <> d.total or a.amount <> coalesce(d.acrescimo, a.amount))
+    on conflict (full_day) do update set total = excluded.total, amount = excluded.amount;
+  get diagnostics mudou = row_count;
+  delete from financial_data where full_day = any(p_apagar); get diagnostics apagou = row_count;
+  return jsonb_build_object('mudou', mudou, 'apagou', apagou);
+end $$;
+
 revoke all on all functions in schema public from public;
 drop function if exists public.list_tables(), public.get_table_columns(text), public.get_table_columns_meta(text), public.increment_api_key_requests(uuid);
 grant execute on function public.eu(), public.pode(text), public.participo(uuid), public.get_database_size(), public.movimentar(uuid,text,numeric,text), public.nomes(), public.abrir_conversa(text,text), public.sou_admin() to gestao_equipe;
 grant execute on function public.srv_credencial(text), public.srv_conta(uuid), public.srv_senha(uuid,text), public.srv_entrou(uuid), public.srv_log(uuid,text,text,jsonb), public.srv_versao(uuid), public.srv_api(text,text,text) to gestao_servidor;
+grant execute on function public.srv_vendas(jsonb,text[]) to gestao_servidor;
 notify pgrst, 'reload schema';

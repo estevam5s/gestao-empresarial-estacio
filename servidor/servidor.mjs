@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { aviso } from './funcionarios.mjs';
 
 const scrypt = promisify(_scrypt), E = process.env;
 const REST = E.REST_URL || 'http://gestao-estacio-rest:3000', SITE = resolve(E.SITE || './out'), DADOS = resolve(E.DADOS || './dados'), FOTOS = join(DADOS, 'fotos');
@@ -182,6 +183,7 @@ http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x'), c = url.pathname;
     if (c === '/healthz') { const r = await fetch(`${REST}/user_roles?select=id&limit=1`, { headers: { Authorization: `Bearer ${jwt('gestao_equipe')}` }, signal: AbortSignal.timeout(4000) }); return responde(res, r.ok ? 200 : 503, { ok: r.ok }); }
+    if (c === '/api/atualizar' && req.method === 'POST') { limite(`aviso:${ip(req)}`, 300, 5); const [s, r] = await aviso((await ler(req, 200000)).toString(), req.headers['x-ge-signature'], (p_dias, p_apagar) => rpc('srv_vendas', { p_dias, p_apagar })); return responde(res, s, r); }
     if (c.startsWith('/api/v1/')) return await externa(req, res, c.slice(8));
     const fechado = /^\/(api|rest\/v1|storage\/v1)\//.test(c);
     if (!fechado) { if (!['GET', 'HEAD'].includes(req.method)) throw new Recado(405, 'Não aceito aqui.'); return await site(req, res, url); }
